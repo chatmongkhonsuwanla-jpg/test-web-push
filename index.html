@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <!-- บอกมือถือให้แสดงผลพอดีจอ ไม่ย่อจนตัวหนังสือเล็ก -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ทดสอบ Web Push + Google Sheets</title>
+
+  <!-- โหลดฟอนต์ภาษาไทยที่อ่านง่าย -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- โหลดเครื่องมือ OneSignal Web SDK เวอร์ชันล่าสุด -->
+  <script src="https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js" defer></script>
+
+  <style>
+    /* ===== กำหนดชุดสีหลัก 60-30-10 ไว้ที่เดียว จะได้เปลี่ยนธีมง่าย ===== */
+    :root {
+      --bg: #f1f5f9;          /* 60% พื้นหลังเทาอ่อนสบายตา */
+      --surface: #ffffff;     /* 30% การ์ดสีขาวสะอาด */
+      --accent: #0f4c81;      /* 10% สีเน้นน้ำเงินเข้มสำหรับปุ่มหลัก */
+      --accent-hover: #0b3a63;
+      --text: #1e293b;        /* สีตัวอักษรหลัก อ่านชัด */
+      --muted: #64748b;       /* สีข้อความเสริม */
+      --border: #e2e8f0;
+      --success-bg: #ecfdf5;
+      --success-text: #065f46;
+      --danger-bg: #fef2f2;
+      --danger-text: #991b1b;
+      --warn-bg: #fffbeb;
+      --warn-text: #92400e;
+    }
+
+    * {
+      box-sizing: border-box;
+      font-family: 'Noto Sans Thai', sans-serif;
+    }
+
+    body {
+      margin: 0;
+      padding: 16px;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.6; /* เว้นระยะบรรทัดเผื่อสระและวรรณยุกต์ภาษาไทย */
+    }
+
+    /* กล่องหลักตรงกลาง ไม่ให้ยืดกว้างเกินไปบนจอคอม */
+    .container {
+      max-width: 600px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    /* การ์ดแต่ละส่วน */
+    .card {
+      background: var(--surface);
+      border-radius: 14px;
+      padding: 20px;
+      box-shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+      border: 1px solid var(--border);
+    }
+
+    h1 {
+      margin: 0 0 6px 0;
+      font-size: 1.35rem;
+      color: var(--accent);
+    }
+
+    h2 {
+      margin: 0 0 14px 0;
+      font-size: 1.05rem;
+      color: var(--text);
+    }
+
+    .subtitle {
+      margin: 0;
+      font-size: 0.92rem;
+      color: var(--muted);
+    }
+
+    /* แถบสถานะสิทธิ์แจ้งเตือน */
+    .push-bar {
+      margin-top: 16px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      background: var(--bg);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .status-pill {
+      font-size: 0.88rem;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--warn-bg);
+      color: var(--warn-text);
+    }
+
+    .status-pill.ready {
+      background: var(--success-bg);
+      color: var(--success-text);
+    }
+
+    /* ฟอร์มกรอกข้อมูล */
+    .form-group {
+      margin-bottom: 16px;
+    }
+
+    label {
+      display: block;
+      font-size: 0.92rem;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+
+    input, textarea {
+      width: 100%;
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 16px; /* กัน iPhone แอบซูมหน้าจอเวลาแตะพิมพ์ */
+      color: var(--text);
+      background: #fff;
+      transition: border-color 0.15s ease;
+    }
+
+    input:focus, textarea:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+
+    textarea {
+      resize: vertical;
+      min-height: 90px;
+    }
+
+    /* ปุ่มหลัก (เด่นที่สุดปุ่มเดียว) */
+    .btn-primary {
+      width: 100%;
+      min-height: 48px; /* สูงพอดีนิ้วโป้งกดง่ายบนมือถือ */
+      border: none;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #ffffff;
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.1s ease;
+    }
+
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-primary:active { transform: scale(0.99); }
+    .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    /* ปุ่มรอง (เส้นขอบบางๆ ไม่แย่งความเด่นปุ่มหลัก) */
+    .btn-secondary {
+      min-height: 44px;
+      padding: 8px 14px;
+      border: 1px solid var(--accent);
+      border-radius: 10px;
+      background: transparent;
+      color: var(--accent);
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+
+    .btn-secondary:hover { background: rgba(15, 76, 129, 0.06); }
+
+    /* กล่องแจ้งผลการส่ง (สำเร็จ / ผิดพลาด) */
+    .alert {
+      display: none;
+      margin-top: 14px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      font-size: 0.92rem;
+      font-weight: 500;
+    }
+
+    .alert.success { display: block; background: var(--success-bg); color: var(--success-text); }
+    .alert.error   { display: block; background: var(--danger-bg);  color: var(--danger-text); }
+
+    /* รายการประวัติล่าสุด */
+    .log-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+
+    .log-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .log-item {
+      padding: 12px;
+      border-radius: 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }
+
+    .log-title {
+      font-weight: 600;
+      font-size: 0.95rem;
+    }
+
+    .log-msg {
+      font-size: 0.9rem;
+      margin: 4px 0;
+      color: var(--text);
+    }
+
+    .log-meta {
+      font-size: 0.8rem;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 20px;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    /* ขยายช่องไฟเพิ่มเล็กน้อยเมื่อเปิดบนจอคอม */
+    @media (min-width: 768px) {
+      body { padding: 32px 16px; }
+      .card { padding: 24px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- ส่วนที่ 1: หัวเว็บ + ปุ่มเปิดรับแจ้งเตือน -->
+    <div class="card">
+      <h1>ระบบทดสอบ Web Push</h1>
+      <p class="subtitle">บันทึกข้อมูลลง Google Sheets เดิม และเด้งแจ้งเตือนเข้ามือถือ/คอมผ่าน OneSignal</p>
+
+      <div class="push-bar">
+        <span id="pushStatus" class="status-pill">⏳ กำลังตรวจสอบสิทธิ์แจ้งเตือน...</span>
+        <button type="button" id="btnSubscribe" class="btn-secondary" onclick="requestPushPermission()">
+          🔔 เปิดรับแจ้งเตือน
+        </button>
+      </div>
+    </div>
+
+    <!-- ส่วนที่ 2: ฟอร์มส่งข้อความทดสอบ -->
+    <div class="card">
+      <h2>ส่งข้อความทดสอบ</h2>
+      <form id="pushForm" onsubmit="handleSend(event)">
+        <div class="form-group">
+          <label for="titleInput">หัวข้อแจ้งเตือน</label>
+          <input type="text" id="titleInput" placeholder="เช่น แจ้งเตือนสต็อกใกล้หมด" required />
+        </div>
+
+        <div class="form-group">
+          <label for="msgInput">รายละเอียดข้อความ</label>
+          <textarea id="msgInput" placeholder="เช่น ขนาด 4.5 นิ้ว เหลือต่ำกว่า 100 ชิ้นแล้ว" required></textarea>
+        </div>
+
+        <button type="submit" id="btnSend" class="btn-primary">
+          บันทึกและส่งแจ้งเตือน
+        </button>
+
+        <div id="alertBox" class="alert"></div>
+      </form>
+    </div>
+
+    <!-- ส่วนที่ 3: ประวัติ 10 รายการล่าสุดจาก Google Sheets -->
+    <div class="card">
+      <div class="log-header">
+        <h2 style="margin:0;">ประวัติล่าสุดใน Google Sheets</h2>
+        <button type="button" class="btn-secondary" onclick="loadLogs()">🔄 รีเฟรช</button>
+      </div>
+      <div id="logList" class="log-list">
+        <div class="empty-state">⏳ กำลังโหลดข้อมูลจาก Google Sheets...</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =====================================================================
+    // ตั้งค่าจุดเชื่อมต่อ (แก้ 2 บรรทัดนี้ให้ตรงกับของคุณ)
+    // =====================================================================
+    const ONESIGNAL_APP_ID = 'ใส่_APP_ID_จาก_ONESIGNAL_ที่นี่';
+    const APPS_SCRIPT_URL  = 'ใส่_WEB_APP_URL_ของ_GOOGLE_APPS_SCRIPT_ที่นี่';
+
+    // ===== ขั้นตอน 1: เปิดการทำงาน OneSignal ตอนเปิดหน้าเว็บ =====
+    window.OneSignalDeferred = window.OneSignalDeferred || [];
+    OneSignalDeferred.push(async function(OneSignal) {
+      // ถ้ายังไม่ใส่ App ID ให้ขึ้นเตือนไว้ก่อน จะได้ไม่พังเงียบๆ
+      if (!ONESIGNAL_APP_ID || ONESIGNAL_APP_ID.startsWith('ใส่_')) {
+        updatePushBadge(false, '⚠️ ยังไม่ได้ใส่ OneSignal App ID');
+        return;
+      }
+
+      await OneSignal.init({
+        appId: ONESIGNAL_APP_ID
+      });
+
+      // เช็กว่าเครื่องนี้กดอนุญาตรับแจ้งเตือนไว้แล้วหรือยัง
+      const isGranted = OneSignal.Notifications.permission;
+      updatePushBadge(isGranted, isGranted ? '✅ เครื่องนี้พร้อมรับแจ้งเตือนแล้ว' : '🔕 ยังไม่ได้เปิดรับแจ้งเตือน');
+
+      // ถ้าผู้ใช้กดอนุญาตทีหลัง ให้เปลี่ยนป้ายสถานะทันที
+      OneSignal.Notifications.addEventListener('permissionChange', function(granted) {
+        updatePushBadge(granted, granted ? '✅ เครื่องนี้พร้อมรับแจ้งเตือนแล้ว' : '🔕 ปิดการแจ้งเตือนอยู่');
+      });
+    });
+
+    // ===== ขั้นตอน 2: ปุ่มกดขออนุญาตรับแจ้งเตือน =====
+    function requestPushPermission() {
+      if (!ONESIGNAL_APP_ID || ONESIGNAL_APP_ID.startsWith('ใส่_')) {
+        showAlert('error', 'กรุณาใส่ ONESIGNAL_APP_ID ในไฟล์ index.html ก่อนครับ');
+        return;
+      }
+      window.OneSignalDeferred.push(async function(OneSignal) {
+        await OneSignal.Notifications.requestPermission();
+      });
+    }
+
+    // ===== ขั้นตอน 3: กดส่งข้อมูลไป Google Apps Script =====
+    async function handleSend(event) {
+      event.preventDefault(); // กันหน้าเว็บรีเฟรชเอง
+
+      if (!APPS_SCRIPT_URL || APPS_SCRIPT_URL.startsWith('ใส่_')) {
+        showAlert('error', 'กรุณาใส่ APPS_SCRIPT_URL (Web App URL) ในไฟล์ index.html ก่อนครับ');
+        return;
+      }
+
+      const title = document.getElementById('titleInput').value.trim();
+      const message = document.getElementById('msgInput').value.trim();
+      const btnSend = document.getElementById('btnSend');
+
+      if (!title || !message) {
+        showAlert('error', 'กรุณากรอกทั้งหัวข้อและข้อความให้ครบครับ');
+        return;
+      }
+
+      // ล็อกปุ่มชั่วคราว กันเผลอกดซ้ำ
+      btnSend.disabled = true;
+      btnSend.textContent = '⏳ กำลังบันทึกและส่งแจ้งเตือน...';
+      hideAlert();
+
+      try {
+        // ส่งแบบ text/plain เพื่อไม่ให้ติดบล็อก CORS ของ Google Apps Script
+        const response = await fetch(APPS_SCRIPT_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ title: title, message: message })
+        });
+
+        const result = await response.json();
+
+        if (result.ok) {
+          showAlert('success', '✅ ' + result.message);
+          document.getElementById('pushForm').reset();
+          loadLogs(); // โหลดประวัติล่าสุดมาโชว์ทันที
+        } else {
+          showAlert('error', '❌ ' + (result.message || result.error || 'ส่งไม่สำเร็จ'));
+        }
+      } catch (err) {
+        showAlert('error', '❌ เชื่อมต่อหลังบ้านไม่ได้ กรุณาเช็ก Web App URL หรือสิทธิ์ Deploy (ต้องเลือก Anyone)');
+      } finally {
+        btnSend.disabled = false;
+        btnSend.textContent = 'บันทึกและส่งแจ้งเตือน';
+      }
+    }
+
+    // ===== ขั้นตอน 4: ดึงประวัติ 10 รายการล่าสุดจาก Google Sheets =====
+    async function loadLogs() {
+      const logList = document.getElementById('logList');
+
+      if (!APPS_SCRIPT_URL || APPS_SCRIPT_URL.startsWith('ใส่_')) {
+        logList.innerHTML = '<div class="empty-state">⚠️ ยังไม่ได้ใส่ลิงก์ Apps Script (ใส่แล้วกดรีเฟรชได้เลย)</div>';
+        return;
+      }
+
+      logList.innerHTML = '<div class="empty-state">⏳ กำลังโหลดข้อมูล...</div>';
+
+      try {
+        const res = await fetch(APPS_SCRIPT_URL);
+        const data = await res.json();
+
+        if (!data.ok) {
+          logList.innerHTML = '<div class="empty-state">❌ ' + escapeHtml(data.error) + '</div>';
+          return;
+        }
+
+        if (!data.logs || data.logs.length === 0) {
+          logList.innerHTML = '<div class="empty-state">ยังไม่มีประวัติการส่ง ลองพิมพ์ข้อความด้านบนดูได้เลยครับ</div>';
+          return;
+        }
+
+        // สร้างการ์ดประวัติทีละรายการ (ป้องกันข้อความแปลกๆ พังหน้าเว็บด้วย escapeHtml)
+        logList.innerHTML = data.logs.map(function(item) {
+          return `
+            <div class="log-item">
+              <div class="log-title">${escapeHtml(item.title)}</div>
+              <div class="log-msg">${escapeHtml(item.message)}</div>
+              <div class="log-meta">
+                <span>🕒 ${escapeHtml(item.time)}</span>
+                <span>สถานะ: ${escapeHtml(item.pushStatus)}</span>
+              </div>
+            </div>
+          `;
+        }).join('');
+      } catch (err) {
+        logList.innerHTML = '<div class="empty-state">❌ โหลดประวัติไม่สำเร็จ กรุณาเช็กการตั้งค่า Deploy ของ Apps Script</div>';
+      }
+    }
+
+    // ===== ฟังก์ชันช่วยตกแต่งหน้าจอ =====
+    function updatePushBadge(isReady, text) {
+      const badge = document.getElementById('pushStatus');
+      const btn = document.getElementById('btnSubscribe');
+      badge.textContent = text;
+      badge.className = isReady ? 'status-pill ready' : 'status-pill';
+      btn.style.display = isReady ? 'none' : 'inline-block';
+    }
+
+    function showAlert(type, text) {
+      const box = document.getElementById('alertBox');
+      box.className = 'alert ' + type;
+      box.textContent = text;
+    }
+
+    function hideAlert() {
+      const box = document.getElementById('alertBox');
+      box.className = 'alert';
+      box.textContent = '';
+    }
+
+    // แปลงเครื่องหมายพิเศษ เช่น < > ให้เป็นข้อความธรรมดา กันหน้าเว็บเพี้ยน
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&')
+        .replace(/</g, '<')
+        .replace(/>/g, '>')
+        .replace(/"/g, '"');
+    }
+
+    // โหลดประวัติทันทีเมื่อเปิดหน้าเว็บ
+    loadLogs();
+  </script>
+</body>
+</html>
